@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     trust_cf_connecting_ip: bool = False
     body_read_timeout: float = Field(default=10, gt=0, le=60)
     source_url: str = ""
-    public_base_url: str = "http://localhost:8000"
     metrics_port: int = Field(default=9090, ge=0, le=65535)
     worker_metrics_port: int = Field(default=9091, ge=0, le=65535)
 

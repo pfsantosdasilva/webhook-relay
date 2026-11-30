@@ -177,3 +177,86 @@ def test_cloudflare_header_gives_separate_quota_buckets(settings):
 
     assert [create("192.0.2.1").status_code for _ in range(6)] == [202] * 5 + [429]
     assert create("192.0.2.2").status_code == 202
+
+
+def test_per_client_concurrency_cap_releases_slots():
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+
+    async def discard(message):
+        pass
+
+    async def finished(app):
+        queue = asyncio.Queue()
+        await queue.put({"type": "http.request", "body": b"", "more_body": False})
+        messages = []
+
+        async def capture(message):
+            messages.append(message)
+
+        await app(scope, queue.get, capture)
+        return messages
+
+    async def run():
+        app = RequestBoundary(inner, body_timeout=5, client_id=lambda _: "one", max_per_client=2)
+        stalled = []
+        for _ in range(2):
+            queue = asyncio.Queue()
+            await queue.put({"type": "http.request", "body": b"x", "more_body": True})
+            stalled.append((queue, asyncio.create_task(app(scope, queue.get, discard))))
+        await asyncio.sleep(0.05)
+        assert app.inflight == {"one": 2}
+        rejected = await finished(app)
+        assert rejected[0]["status"] == 429
+        assert (b"retry-after", b"1") in rejected[0]["headers"]
+        assert b"too_many_requests" in rejected[1]["body"]
+        for queue, task in stalled:
+            await queue.put({"type": "http.request", "body": b"", "more_body": False})
+            await task
+        assert app.inflight == {}
+        assert (await finished(app))[0]["status"] == 204
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+
+
+def test_concurrency_cap_is_per_client_and_wired(settings):
+    app = create_app(settings)
+    middleware = next(m for m in app.user_middleware if m.cls is RequestBoundary)
+    assert middleware.kwargs["client_id"] is not None
+    assert RequestBoundary(None).max_per_client == 8
+
+
+def test_failed_key_attempts_are_throttled_per_client(settings):
+    from sqlalchemy import text
+
+    app = create_app(settings.model_copy(update={"trust_cf_connecting_ip": True}))
+    with app.state.sessions.begin() as session:
+        session.execute(text("TRUNCATE events, fulfillment_effects CASCADE"))
+    good = settings.operator_api_key.get_secret_value()
+
+    def call(key, ip):
+        headers = {
+            "CF-Connecting-IP": ip,
+            "Idempotency-Key": "k",
+            "Content-Type": "application/json",
+        }
+        if key:
+            headers["X-API-Key"] = key
+        return TestClient(app).post(
+            "/v1/events", json={"event_type": "a.b", "data": {}}, headers=headers
+        )
+
+    assert [call(f"wrong-{i}", "192.0.2.10").status_code for i in range(10)] == [401] * 10
+    blocked = call("wrong-again", "192.0.2.10")
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_failures"
+    assert 1 <= int(blocked.headers["retry-after"]) <= 60
+    # A correct key guessed during the lockout does not get through either.
+    assert call(good, "192.0.2.10").status_code == 429
+    assert call(None, "192.0.2.10").status_code == 429
+    # Other clients and successful requests are unaffected.
+    assert call(good, "192.0.2.11").status_code == 202
+    assert call("wrong", "192.0.2.12").status_code == 401

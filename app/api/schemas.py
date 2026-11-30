@@ -3,13 +3,21 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 
 class EventInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     event_type: str = Field(min_length=1, max_length=100)
     data: dict[str, JsonValue]
+
+    @field_validator("event_type")
+    @classmethod
+    def no_nul(cls, value):
+        # PostgreSQL text cannot hold NUL; reject it as a client error, not a database fault.
+        if "\x00" in value:
+            raise ValueError("event_type must not contain NUL")
+        return value
 
     @model_validator(mode="after")
     def serializable(self):

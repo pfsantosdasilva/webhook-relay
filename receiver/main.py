@@ -22,6 +22,13 @@ from app.signing import signature
 logger = logging.getLogger("relay.receiver")
 
 
+def fresh(timestamp):
+    """Plain ASCII digits only, within five minutes of now (past or future)."""
+    if not (timestamp.isascii() and timestamp.isdigit() and len(timestamp) <= 12):
+        return False
+    return abs(time.time() - int(timestamp)) <= 300
+
+
 def create_app(settings=None):
     settings = settings or Settings()
     configure_logging()
@@ -32,7 +39,13 @@ def create_app(settings=None):
         yield
         engine.dispose()
 
-    app = FastAPI(title="Example fulfillment receiver", lifespan=lifespan)
+    app = FastAPI(
+        title="Example fulfillment receiver",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     app.state.sessions = sessions
 
     @app.exception_handler(SQLAlchemyError)
@@ -71,21 +84,21 @@ def create_app(settings=None):
     @app.post("/webhooks")
     async def webhook(request: Request):
         body = await request.body()
-        timestamp = request.headers.get("X-Webhook-Timestamp", "")
-        received = request.headers.get("X-Webhook-Signature", "")
-        try:
-            valid_time = abs(time.time() - int(timestamp)) <= 300
-        except ValueError:
-            valid_time = False
+        timestamps = request.headers.getlist("X-Webhook-Timestamp")
+        signatures = request.headers.getlist("X-Webhook-Signature")
+        # Exactly one of each: with duplicates a proxy and this service could disagree.
+        if len(timestamps) != 1 or len(signatures) != 1:
+            raise HTTPException(401, "Invalid signature")
+        timestamp, received = timestamps[0], signatures[0]
         expected = signature(settings.signing_secret.get_secret_value(), timestamp, body)
-        if not valid_time or not hmac.compare_digest(received.encode(), expected.encode()):
+        if not fresh(timestamp) or not hmac.compare_digest(received.encode(), expected.encode()):
             raise HTTPException(401, "Invalid signature")
         try:
             envelope = json.loads(body)
             event_id = str(UUID(envelope["id"]))
             if event_id != request.headers.get("X-Webhook-Id"):
                 raise ValueError
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             raise HTTPException(422, "Invalid event envelope") from None
         status, created = await run_in_threadpool(fulfill, event_id, body)
         if status != 200:

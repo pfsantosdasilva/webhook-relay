@@ -16,13 +16,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import FileResponse, HTMLResponse
 
+from app.api.auth_limit import FailureLimiter
 from app.api.middleware import RequestBoundary, error_response
 from app.api.schemas import Accepted, AttemptView, DemoInput, ErrorResponse, EventInput, EventStatus
 from app.config import Settings
 from app.db.models import Attempt, Delivery, DemoRun, Event, WorkerHeartbeat
 from app.db.session import database
 from app.logging import configure_logging
-from app.metrics import DEMO_RUNS, EVENTS_ACCEPTED, serve
+from app.metrics import DEMO_RUNS, EVENTS_ACCEPTED, QUOTA_REJECTIONS, serve
 from app.services.demo import create_run, token_hash
 from app.services.ingestion import IdempotencyConflict, ingest
 from app.services.sandbox import client_key, poll
@@ -78,10 +79,19 @@ def create_app(settings=None):
     )
     api_key = APIKeyHeader(name="X-API-Key", auto_error=False)
 
-    def authorize(key: Annotated[str | None, Depends(api_key)]):
+    failures = FailureLimiter()
+
+    def authorize(request: Request, key: Annotated[str | None, Depends(api_key)]):
+        # The block comes first: a correct key guessed during a lockout must not succeed.
+        client = client_key(request, settings)
+        wait = failures.retry_after(client)
+        if wait:
+            QUOTA_REJECTIONS.labels("auth_failures").inc()
+            raise HTTPException(429, "too_many_failures", headers={"Retry-After": str(wait)})
         if key is None or not secrets.compare_digest(
             key.encode(), settings.operator_api_key.get_secret_value().encode()
         ):
+            failures.record(client)
             raise HTTPException(401, "unauthorized")
 
     @app.exception_handler(StarletteHTTPException)
@@ -89,6 +99,7 @@ def create_app(settings=None):
         messages = {
             "quota_exceeded": "Sandbox limit reached; retry later",
             "unauthorized": "A valid API key is required",
+            "too_many_failures": "Too many failed attempts; retry later",
             "not_found": "Event not found",
             "idempotency_conflict": "Key already used for a different request",
             "invalid_request": "Request validation failed",

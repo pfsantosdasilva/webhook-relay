@@ -178,3 +178,18 @@ def test_chunked_body_limit(app):
         assert sent[0]["status"] == 413
 
     asyncio.run(invoke())
+
+
+def test_nul_in_event_type_is_a_client_error(client, headers):
+    response = client.post(
+        "/v1/events", content=b'{"event_type":"a\\u0000b","data":{}}', headers=headers
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_request"
+    # NUL inside data is escaped in the stored JSON and is accepted.
+    assert (
+        client.post(
+            "/v1/events", content=b'{"event_type":"a","data":{"x":"a\\u0000b"}}', headers=headers
+        ).status_code
+        == 202
+    )

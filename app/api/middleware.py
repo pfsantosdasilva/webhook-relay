@@ -10,6 +10,9 @@ from app.metrics import HTTP_DURATION, HTTP_REQUESTS
 logger = logging.getLogger("relay.api")
 UNMATCHED = "<unmatched>"
 MAX_BODY = 16 * 1024
+# Requests one client may have in flight at once; bounds how many of the server's concurrency
+# slots a single address can hold with stalled bodies.
+MAX_PER_CLIENT = 8
 BODY_READ_TIMEOUT = 10.0
 
 STRICT_CSP = (
@@ -47,20 +50,31 @@ def edge_headers(path):
     return headers
 
 
-def error_response(code, message, request_id, status):
+def error_response(code, message, request_id, status, headers=None):
     return JSONResponse(
         {"error": {"code": code, "message": message, "request_id": str(request_id)}},
         status_code=status,
+        headers=headers,
     )
 
 
 class RequestBoundary:
     """Bound incoming bytes even when Content-Length is missing or inaccurate."""
 
-    def __init__(self, app, max_body=MAX_BODY, client_id=None, body_timeout=BODY_READ_TIMEOUT):
+    def __init__(
+        self,
+        app,
+        max_body=MAX_BODY,
+        client_id=None,
+        body_timeout=BODY_READ_TIMEOUT,
+        max_per_client=MAX_PER_CLIENT,
+    ):
         self.app = app
         self.max_body = max_body
         self.body_timeout = body_timeout
+        self.max_per_client = max_per_client
+        # In-flight request count per client; entries disappear when they reach zero.
+        self.inflight: dict[str, int] = {}
         # Returns an already-hashed client identifier for the access log.
         self.client_id = client_id
 
@@ -102,9 +116,27 @@ class RequestBoundary:
                 )
             await send(message)
 
-        async def reject(status, code, message):
-            await error_response(code, message, request_id, status)(scope, receive, with_id)
+        async def reject(status, code, message, headers=None):
+            await error_response(code, message, request_id, status, headers)(
+                scope, receive, with_id
+            )
 
+        client = self.log_client(scope) if self.client_id else None
+        if client is None:
+            return await self.handle(scope, receive, request_id, reject, with_id)
+        if self.inflight.get(client, 0) >= self.max_per_client:
+            return await reject(
+                429, "too_many_requests", "Too many concurrent requests", {"Retry-After": "1"}
+            )
+        self.inflight[client] = self.inflight.get(client, 0) + 1
+        try:
+            await self.handle(scope, receive, request_id, reject, with_id)
+        finally:
+            self.inflight[client] -= 1
+            if not self.inflight[client]:
+                del self.inflight[client]
+
+    async def handle(self, scope, receive, request_id, reject, with_id):
         lengths = [v for k, v in scope["headers"] if k == b"content-length"]
         if lengths:
             try:

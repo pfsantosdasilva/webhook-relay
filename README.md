@@ -171,6 +171,8 @@ Errors share one JSON shape, with no stack traces, SQL or secrets:
 | 413 | `body_too_large` | Body over 16 KiB |
 | 422 | `invalid_request` | Validation failure (bad fields, header, `Content-Length`) |
 | 429 | `quota_exceeded` | Sandbox limit reached; `Retry-After` says when to retry |
+| 429 | `too_many_failures` | 10 wrong `X-API-Key` values from one client within a minute; `Retry-After` says when to retry |
+| 429 | `too_many_requests` | A client has 8 requests in flight at once |
 | 503 | `service_unavailable` | Database unavailable or migrations not current |
 
 Every response carries an `X-Request-ID` header, which matches `request_id` in error bodies and in the logs.
@@ -240,7 +242,8 @@ enforced in PostgreSQL, where they hold across processes and restarts. Details a
 | No visitor-controlled input | Only a scenario enum is accepted: no URLs, headers or payloads |
 | Run isolation | Per-run bearer token (hashed at rest, one hour); no listing endpoint |
 | Client identity | TCP peer by default; `CF-Connecting-IP` only with `TRUST_CF_CONNECTING_IP=true`; `X-Forwarded-For` never; IPv6 keyed by /64; stored as HMAC digests |
-| Body limits | 16 KiB cap while streaming; `408` if the body takes longer than `BODY_READ_TIMEOUT`; Uvicorn keep-alive 5 s and concurrency limit 64 |
+| Body limits | 16 KiB cap while streaming; `408` if the body takes longer than `BODY_READ_TIMEOUT`; at most 8 requests in flight per client; Uvicorn keep-alive 5 s and concurrency limit 64 |
+| Operator key guessing | 10 wrong or missing `X-API-Key` values per client per minute, then `429` until the window passes |
 | Security headers | CSP, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP on every response; `no-store` on `/v1`, `/demo` and `/health` |
 | Metrics | Prometheus metrics on separate internal ports; `/metrics` on the public port is `404` |
 | Retention | The worker deletes terminal demo runs 24 hours after their token expired, together with their idempotency keys and receiver effects |
@@ -259,7 +262,7 @@ make e2e                # full scenario run against the stack: delivery, replay,
 make test-browser       # Playwright against the running stack (npm ci, headless Chromium)
 ```
 
-- `make test` currently runs 147 tests. They use real PostgreSQL, never SQLite, because they verify
+- `make test` currently runs 169 tests. They use real PostgreSQL, never SQLite, because they verify
   locking and constraints: duplicate ingestion, two workers claiming, expired and stale leases, crash
   recovery with killed subprocesses, receiver deduplication and sandbox quotas.
 - `make test-browser` uses `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if set; otherwise run
@@ -286,7 +289,6 @@ unsafe combinations at startup and refuses to start on placeholder secrets.
 | `RETRY_PROFILE` | `production` | `production` (5/15/45/120 s with jitter) or `demo` (2/4/8/12 s, requires `DEMO_MODE=true`). Demo runs are always accelerated. |
 | `REQUEST_DEADLINE` | `10` | Overall seconds per delivery attempt; greater than 0 and at most 10. |
 | `LEASE_DURATION` | `60` | Seconds a worker holds a claimed delivery before it can be recovered; minimum 60. |
-| `PUBLIC_BASE_URL` | `http://localhost:8000` | Externally visible base URL of the API. Accepted and validated as a setting; the current code does not use it. |
 | `DEMO_STORAGE_LIMIT_BYTES` | `268435456` | Total database size at which new demo runs are rejected (256 MiB). |
 | `TRUST_CF_CONNECTING_IP` | `false` | Use `CF-Connecting-IP` for client identity. Enable only when the API is reachable exclusively through the Cloudflare tunnel. |
 | `BODY_READ_TIMEOUT` | `10` | Seconds allowed to receive a request body before `408`; greater than 0 and at most 60. |
@@ -331,6 +333,7 @@ make rollback VERSION=<git tag or commit>          # run an older version agains
 
 ## Security
 
+The threat model, safeguards and the findings of the pre-launch self-review are in [SECURITY.md](SECURITY.md).
 To report a vulnerability privately, use "Report a vulnerability" on the repository's Security tab
 (GitHub private security advisory) instead of opening a public issue.
 
