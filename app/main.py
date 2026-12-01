@@ -41,7 +41,7 @@ def create_app(settings=None):
         yield
         engine.dispose()
 
-    app = FastAPI(title="Webhook Relay", version="0.1.0", lifespan=lifespan, redoc_url=None)
+    app = FastAPI(title="Webhook Relay", version="1.0.0", lifespan=lifespan, redoc_url=None)
     static = Path(__file__).parent / "static"
     page_headers = {
         "Content-Security-Policy": (

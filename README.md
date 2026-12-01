@@ -10,8 +10,9 @@ event: one team produces the event, this service owns reliable delivery, and the
 the resulting business action. It is a portfolio project: no enterprise usage and no throughput
 numbers are claimed.
 
-**Live demo:** coming soon. The public instance is not online yet; until it is, run the stack locally
-with the three commands in the [Quickstart](#quickstart).
+**Live demo:** [relay.paulofsantos.com](https://relay.paulofsantos.com). Pick a scenario and watch the delivery
+succeed, retry and recover, or fail permanently. The demo runs on a laptop behind a Cloudflare Tunnel, so it may
+be offline at times; demo runs carry a fixed synthetic payload and are deleted 24 hours after their link expires.
 
 [![CI](https://github.com/PaulinhoEletron/webhook-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/PaulinhoEletron/webhook-relay/actions/workflows/ci.yml)
 
@@ -82,6 +83,7 @@ make demo   # sends one synthetic order and prints its real delivery history
 Then open the [delivery lab](http://localhost:8000/) or the interactive [API docs](http://localhost:8000/docs).
 
 ```sh
+make public  # same stack plus the Cloudflare Tunnel connector (see Running it publicly)
 make down    # stop the containers, keep the data
 make clean   # stop the containers and DELETE the database volume
 ```
@@ -295,11 +297,41 @@ unsafe combinations at startup and refuses to start on placeholder secrets.
 | `SOURCE_URL` | empty in code; the example file sets this repository's URL | `https` repository link shown on the page; empty hides the link. |
 | `METRICS_PORT` | `9090` | Internal Prometheus listener of the API; `0` disables. Not published. |
 | `WORKER_METRICS_PORT` | `9091` | Internal Prometheus listener of the worker; `0` disables. Not published. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | empty | Cloudflare Tunnel token, read only by the `cloudflared` connector that `make public` starts. Keep it in `.env` only. |
 
 Variables used by tooling rather than the application: `RELAY_API_URL` (base URL for `examples/producer.py`,
 `make e2e` and the browser tests, default `http://localhost:8000`), `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (use an
 installed Chromium for `make test-browser`), `E2E_READY_TIMEOUT` (seconds `make e2e` waits for readiness,
 default 90).
+
+## Running it publicly
+
+The live demo runs on one machine and is reached from the internet through
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The
+`cloudflared` connector runs as a Compose service (profile `public`), connects out to Cloudflare and forwards
+one public hostname to the API container. No inbound port is opened on the host.
+
+To run your own copy publicly (needs a domain on Cloudflare):
+
+1. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels** and create a tunnel of type
+   **Cloudflared**. Choose the Docker install option and copy the token after `--token`; do not run the command.
+2. Put the token in `.env` as `CLOUDFLARE_TUNNEL_TOKEN=...`. `.env` is git-ignored; never commit the token.
+3. Run `make public`. It refuses to start without a token, builds and starts the stack with the connector, and
+   returns once everything is healthy.
+4. Add a public hostname (for example `relay.example.com`) with service URL `http://api:8000`. The connector
+   runs on the Compose network, so it reaches the API by its service name.
+
+What this setup relies on:
+
+- `make public` sets `TRUST_CF_CONNECTING_IP=true`, so sandbox quotas and the failed-key throttle key on the
+  visitor's real IP from Cloudflare. This is safe only because the API is reachable solely through the tunnel:
+  its host port is bound to `127.0.0.1`. Plain `make up` keeps it off.
+- Keep `DEMO_MODE=true` in `.env` (the `make init` default) so the sandbox is available.
+- Only the API is behind the tunnel. PostgreSQL, the receiver and the metrics listeners stay on the private
+  Compose network; each tunnel hostname should point at the API service and nothing else.
+- Turn on **Always Use HTTPS** for the domain in Cloudflare so plain `http://` requests are redirected.
+- `docker compose --profile public stop cloudflared` takes the site offline at once; the rest of the stack keeps
+  running. `make down` stops everything, including the connector.
 
 ## Operations
 

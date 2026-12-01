@@ -180,10 +180,10 @@ async def run_once(sessions, settings, client, *, clock=utc_now, jitter=random.r
     with sessions.begin() as session:
         session.execute(
             insert(WorkerHeartbeat)
-            .values(worker_id="delivery", last_seen_at=clock(), version="0.1.0")
+            .values(worker_id="delivery", last_seen_at=clock(), version="1.0.0")
             .on_conflict_do_update(
                 index_elements=[WorkerHeartbeat.worker_id],
-                set_={"last_seen_at": clock(), "version": "0.1.0"},
+                set_={"last_seen_at": clock(), "version": "1.0.0"},
             )
         )
     recover_expired(sessions, now=clock(), retry_profile=settings.retry_profile, jitter=jitter)

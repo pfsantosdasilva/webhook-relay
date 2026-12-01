@@ -29,7 +29,7 @@ USER 10001:10001
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
 FROM base AS runtime
-ARG VERSION=0.1.0
+ARG VERSION=1.0.0
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.title="webhook-relay" \
       org.opencontainers.image.version="${VERSION}" \

@@ -2,7 +2,7 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased (v1.0.0)
+## 1.0.0 (2026-11-30)
 
 ### Added
 
@@ -22,3 +22,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - End-to-end script (`make e2e`), Playwright browser checks (`make test-browser`) and a GitHub Actions
   pipeline (lint, tests, migrations, security scans, image scan, end-to-end).
 - README, architecture notes and decision records.
+- Pre-launch security self-review: failed-key throttling, a per-client in-flight request cap, stricter
+  receiver signature checks and a project `SECURITY.md`.
+- Public live demo through a Cloudflare Tunnel connector (`make public`).

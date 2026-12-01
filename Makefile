@@ -6,17 +6,21 @@ RELAY_VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | he
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 export RELAY_VERSION GIT_SHA
 
-.PHONY: init up down clean test lint migrate demo e2e test-browser backup restore rollback
+.PHONY: init up public down clean test lint migrate demo e2e test-browser backup restore rollback
 init:
 	python3 examples/init_env.py
 up:
 	docker compose up --build -d --wait
-# Stops the stack and the test database container; keeps the data volume.
+# Live mode behind the Cloudflare Tunnel (token in .env); the API stays on 127.0.0.1:8000.
+public:
+	@test -n "$(CLOUDFLARE_TUNNEL_TOKEN)" || { echo "CLOUDFLARE_TUNNEL_TOKEN is not set (add it to .env)"; exit 1; }
+	TRUST_CF_CONNECTING_IP=true docker compose --profile public up -d --build --wait
+# Stops the stack, the tunnel connector and the test database; keeps the data volume.
 down:
-	docker compose --profile test down
+	docker compose --profile test --profile public down
 # Destructive: also deletes the database volume (all local data).
 clean:
-	docker compose --profile test down -v
+	docker compose --profile test --profile public down -v
 migrate:
 	docker compose run --rm migrate
 test:

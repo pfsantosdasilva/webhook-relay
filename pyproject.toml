@@ -1,6 +1,6 @@
 [project]
 name = "webhook-relay"
-version = "0.1.0"
+version = "1.0.0"
 description = "Reliable webhook delivery: durable PostgreSQL-backed queue, bounded retries, lease recovery and an inspectable attempt history."
 authors = [{ name = "Paulo Felipe Santos da Silva" }]
 license = "MIT"
