@@ -5,14 +5,16 @@ PostgreSQL before acknowledging them, and delivers them to one configured HTTP r
 separate worker. Failed deliveries are retried a bounded number of times, crashed workers are
 recovered through leases, and every attempt is recorded and inspectable.
 
-It simulates a fictional order application notifying a fulfillment service of an `order.created`
-event: one team produces the event, this service owns reliable delivery, and the receiving team owns
-the resulting business action. It is a portfolio project: no enterprise usage and no throughput
-numbers are claimed.
+This repository is a demonstration of a version of a webhook relay service I built. It follows the same flow:
+an order application notifies a fulfillment service of an `order.created` event; one team produces the event,
+this service owns reliable delivery, and the receiving team owns the resulting business action. In this
+demonstration, the producer and the receiver ship as example components, so the whole flow runs locally with
+one command.
 
 **Live demo:** [relay.paulofsantos.com](https://relay.paulofsantos.com). Pick a scenario and watch the delivery
-succeed, retry and recover, or fail permanently. The demo runs on a laptop behind a Cloudflare Tunnel, so it may
-be offline at times; demo runs carry a fixed synthetic payload and are deleted 24 hours after their link expires.
+succeed, retry and recover, or fail permanently. This demonstration instance runs on my laptop behind a Cloudflare
+Tunnel, so it may be offline at times; demo runs carry a fixed synthetic payload and are deleted 24 hours after
+their link expires.
 
 [![CI](https://github.com/PaulinhoEletron/webhook-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/PaulinhoEletron/webhook-relay/actions/workflows/ci.yml)
 
