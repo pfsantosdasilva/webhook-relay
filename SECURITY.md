@@ -3,7 +3,7 @@
 Webhook Relay, in this repository, is a demonstration of a version of a service I built: an authenticated API that
 accepts events and delivers them as signed webhooks with retries, plus a public, login-free delivery lab (the
 "sandbox") where anyone can trigger a synthetic delivery and watch it succeed, retry or fail. The public
-demonstration instance runs on a single laptop, exposed through a Cloudflare Tunnel, and may be offline. This
+demonstration instance runs on a single VPS, exposed through a Cloudflare Tunnel. This
 document describes the threat model, what is deliberately open, the safeguards in place, the issues a pre-launch
 self-review found and how each was fixed, and the risks that are accepted.
 
