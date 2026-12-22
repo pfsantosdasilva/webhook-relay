@@ -3,7 +3,9 @@ FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c9
 COPY --from=uv /uv /usr/local/bin/uv
 # Debian security fixes newer than the pinned base image (remove once the base ships them).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade zlib1g libzstd1 \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        zlib1g libzstd1 libc6 libc-bin login passwd \
+        bsdutils mount util-linux util-linux-extra libblkid1 libmount1 libsmartcols1 libuuid1 \
     && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2 UV_CACHE_DIR=/tmp/uv-cache \
     UV_COMPILE_BYTECODE=1
