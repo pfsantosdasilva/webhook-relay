@@ -5,18 +5,22 @@ PostgreSQL before acknowledging them, and delivers them to one configured HTTP r
 separate worker. Failed deliveries are retried a bounded number of times, crashed workers are
 recovered through leases, and every attempt is recorded and inspectable.
 
-This repository is a demonstration of a version of a webhook relay service I built. It follows the same flow:
+> **About this repository:** this is a public demonstration version of a system I built at the request of a church client.
+> The client's version came first and is private. It saw little use, because the client adopted other solutions.
+> No client data is included here.
+
+The demonstration follows this flow:
 an order application notifies a fulfillment service of an `order.created` event; one team produces the event,
 this service owns reliable delivery, and the receiving team owns the resulting business action. In this
 demonstration, the producer and the receiver ship as example components, so the whole flow runs locally with
 one command.
 
 **Live demo:** [relay.paulofsantos.com](https://relay.paulofsantos.com). Pick a scenario and watch the delivery
-succeed, retry and recover, or fail permanently. This demonstration instance runs on my laptop behind a Cloudflare
-Tunnel, so it may be offline at times; demo runs carry a fixed synthetic payload and are deleted 24 hours after
+succeed, retry and recover, or fail permanently. This demonstration instance runs on a VPS behind a Cloudflare
+Tunnel; demo runs carry a fixed synthetic payload and are deleted 24 hours after
 their link expires.
 
-[![CI](https://github.com/PaulinhoEletron/webhook-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/PaulinhoEletron/webhook-relay/actions/workflows/ci.yml)
+[![CI](https://github.com/pfsantosdasilva/webhook-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/pfsantosdasilva/webhook-relay/actions/workflows/ci.yml)
 
 ![The delivery lab after the "Retry & recover" scenario: attempts 503, 503, then 200](docs/demo.png)
 
@@ -308,7 +312,7 @@ default 90).
 
 ## Running it publicly
 
-The live demo runs on one machine and is reached from the internet through
+The live demo runs on one VPS and is reached from the internet through
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The
 `cloudflared` connector runs as a Compose service (profile `public`), connects out to Cloudflare and forwards
 one public hostname to the API container. No inbound port is opened on the host.
